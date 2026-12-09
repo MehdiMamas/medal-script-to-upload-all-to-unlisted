@@ -1,6 +1,4 @@
 (async () => {
-  const SCROLL_SELECTOR =
-    '#app > div > div > div.absolute.top-\\[60px\\].right-0.bottom-0.left-0.flex.flex-col > div > div > div.next-to-sidebar.flex.min-w-0.flex-1.flex-col > div > div > div > div > div.relative.flex-1 > div > div';
   const POLL_INTERVAL = 500;
   const UPLOAD_TIMEOUT = 15 * 60 * 1000; // 15 min per clip
   const SETTLE_DELAY = 1000;
@@ -145,9 +143,15 @@
     await sleep(SETTLE_DELAY);
   };
 
-  const scrollContainer = document.querySelector(SCROLL_SELECTOR);
+  // The fixed selector broke when Medal's layout changed (it matched a 40px box), so climb from a card to its scrolling ancestor.
+  const findScroller = () => {
+    let el = document.querySelector('[data-library-item="true"]')?.parentElement;
+    while (el && !(el.scrollHeight > el.clientHeight + 10 && /auto|scroll/.test(getComputedStyle(el).overflowY))) el = el.parentElement;
+    return el;
+  };
+  const scrollContainer = findScroller();
   if (!scrollContainer) {
-    console.error('Could not find scroll container. Verify the selector.');
+    console.error('Could not find the library scroll container. Open the Medal clip library first.');
     return;
   }
 

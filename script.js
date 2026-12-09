@@ -155,14 +155,47 @@
     return;
   }
 
+  // A stray real click or key press derails the run, so cover Medal and drop every trusted input event.
+  // The script's own clicks are synthetic (isTrusted false) and pass through.
+  let stopped = false;
+  const guard = document.createElement('div');
+  guard.style.cssText =
+    'position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.55);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;font:600 20px system-ui;cursor:not-allowed';
+  guard.innerHTML =
+    '<div>Uploading clips as Unlisted, please don\'t click</div><div data-status style="font-weight:400;font-size:15px"></div><button data-stop style="cursor:pointer;padding:6px 16px;font:inherit;font-size:14px">Stop after this clip</button>';
+  const statusEl = guard.querySelector('[data-status]');
+  const stopBtn = guard.querySelector('[data-stop]');
+  const blockInput = (e) => {
+    if (!e.isTrusted || e.target === stopBtn) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  const INPUT_EVENTS = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu', 'auxclick', 'wheel', 'keydown', 'keyup', 'keypress'];
+  for (const t of INPUT_EVENTS) window.addEventListener(t, blockInput, { capture: true, passive: false });
+  stopBtn.addEventListener('click', () => {
+    stopped = true;
+    stopBtn.disabled = true;
+    stopBtn.textContent = 'Stopping after this clip...';
+  });
+  document.body.appendChild(guard);
+  const releaseGuard = () => {
+    for (const t of INPUT_EVENTS) window.removeEventListener(t, blockInput, { capture: true });
+    guard.remove();
+  };
+  const showStatus = () => {
+    statusEl.textContent = `Uploaded ${totalUploaded} · Failed ${totalFailed}`;
+  };
+  showStatus();
+
   console.log('=== Medal On-Device Clip Uploader ===');
   console.log('Scroll container found. Starting...\n');
 
   let scrollRetries = 0;
   let clipIndex = 1;
 
-  while (true) {
+  while (!stopped) {
     await sleep(500);
+    showStatus();
     const clips = getOnDeviceClips();
 
     if (clips.length > 0) {
@@ -198,6 +231,7 @@
     }
   }
 
+  releaseGuard();
   const totalTime = ((Date.now() - startTime) / 1000 / 60).toFixed(1);
   console.log('\n=== DONE ===');
   console.log(`Uploaded: ${totalUploaded}`);

@@ -1,6 +1,4 @@
 (async () => {
-  const SCROLL_SELECTOR =
-    '#app > div > div > div.absolute.top-\\[60px\\].right-0.bottom-0.left-0.flex.flex-col > div > div > div.next-to-sidebar.flex.min-w-0.flex-1.flex-col > div > div > div > div > div.relative.flex-1 > div > div';
   const POLL_INTERVAL = 500;
   const UPLOAD_TIMEOUT = 15 * 60 * 1000; // 15 min per clip
   const SETTLE_DELAY = 1000;
@@ -145,11 +143,49 @@
     await sleep(SETTLE_DELAY);
   };
 
-  const scrollContainer = document.querySelector(SCROLL_SELECTOR);
+  // The fixed selector broke when Medal's layout changed (it matched a 40px box), so climb from a card to its scrolling ancestor.
+  const findScroller = () => {
+    let el = document.querySelector('[data-library-item="true"]')?.parentElement;
+    while (el && !(el.scrollHeight > el.clientHeight + 10 && /auto|scroll/.test(getComputedStyle(el).overflowY))) el = el.parentElement;
+    return el;
+  };
+  const scrollContainer = findScroller();
   if (!scrollContainer) {
-    console.error('Could not find scroll container. Verify the selector.');
+    console.error('Could not find the library scroll container. Open the Medal clip library first.');
     return;
   }
+
+  // A stray real click or key press derails the run, so cover Medal and drop every trusted input event.
+  // The script's own clicks are synthetic (isTrusted false) and pass through.
+  let stopped = false;
+  const guard = document.createElement('div');
+  guard.style.cssText =
+    'position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.55);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;font:600 20px system-ui;cursor:not-allowed';
+  guard.innerHTML =
+    '<div>Uploading clips as Unlisted, please don\'t click</div><div data-status style="font-weight:400;font-size:15px"></div><button data-stop style="cursor:pointer;padding:6px 16px;font:inherit;font-size:14px">Stop after this clip</button>';
+  const statusEl = guard.querySelector('[data-status]');
+  const stopBtn = guard.querySelector('[data-stop]');
+  const blockInput = (e) => {
+    if (!e.isTrusted || e.target === stopBtn) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  const INPUT_EVENTS = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu', 'auxclick', 'wheel', 'keydown', 'keyup', 'keypress'];
+  for (const t of INPUT_EVENTS) window.addEventListener(t, blockInput, { capture: true, passive: false });
+  stopBtn.addEventListener('click', () => {
+    stopped = true;
+    stopBtn.disabled = true;
+    stopBtn.textContent = 'Stopping after this clip...';
+  });
+  document.body.appendChild(guard);
+  const releaseGuard = () => {
+    for (const t of INPUT_EVENTS) window.removeEventListener(t, blockInput, { capture: true });
+    guard.remove();
+  };
+  const showStatus = () => {
+    statusEl.textContent = `Uploaded ${totalUploaded} · Failed ${totalFailed}`;
+  };
+  showStatus();
 
   console.log('=== Medal On-Device Clip Uploader ===');
   console.log('Scroll container found. Starting...\n');
@@ -157,8 +193,9 @@
   let scrollRetries = 0;
   let clipIndex = 1;
 
-  while (true) {
+  while (!stopped) {
     await sleep(500);
+    showStatus();
     const clips = getOnDeviceClips();
 
     if (clips.length > 0) {
@@ -194,6 +231,7 @@
     }
   }
 
+  releaseGuard();
   const totalTime = ((Date.now() - startTime) / 1000 / 60).toFixed(1);
   console.log('\n=== DONE ===');
   console.log(`Uploaded: ${totalUploaded}`);
